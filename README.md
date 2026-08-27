@@ -32,10 +32,13 @@ The key stays on the server: the browser only ever talks to `/api/videos`.
 
 ### 3. Deploy
 
-Push to a Git provider and import the repo into Vercel (or run `vercel`). Add
-`YOUTUBE_API_KEY` under **Settings → Environment Variables**, then redeploy — the
-value is only read at request time, so a deploy without it builds fine but the
-player will report `API key not set`.
+Push to a Git provider and import the repo into Vercel (or run `vercel`), then
+add `YOUTUBE_API_KEY` under **Settings → Environment Variables**.
+
+**Redeploy afterwards.** Environment variables are bound to a deployment when it
+is built, so an existing deployment never picks up a variable added later — it
+keeps reporting `API key not set` until a new deployment is made. A build with no
+key set still succeeds; only requests fail.
 
 ## Quota
 
