@@ -1,0 +1,69 @@
+# WordTrip
+
+Nonstop travel videos from around the world. Pick a country and stay there, or
+let it shuffle the globe — one long travel video after another, hands free.
+
+Two modes:
+
+- 📍 **one country** — keeps playing videos from a single country
+- 🌍 **shuffle** — draws a new country for every video
+
+Every video is at least 10 minutes long, embeddable, and public.
+
+## Setup
+
+### 1. Get a YouTube Data API key
+
+1. Open the [Google Cloud Console](https://console.cloud.google.com/) and create
+   (or pick) a project.
+2. Enable [YouTube Data API v3](https://console.cloud.google.com/apis/library/youtube.googleapis.com).
+3. Go to **APIs & Services → Credentials → Create credentials → API key**.
+4. Restrict the key to **YouTube Data API v3** under *API restrictions*.
+
+### 2. Run it locally
+
+```bash
+cp .env.example .env.local   # then paste your key into YOUTUBE_API_KEY
+npm install
+npm run dev                  # http://localhost:3000
+```
+
+The key stays on the server: the browser only ever talks to `/api/videos`.
+
+### 3. Deploy
+
+Push to a Git provider and import the repo into Vercel (or run `vercel`). Add
+`YOUTUBE_API_KEY` under **Settings → Environment Variables**, then redeploy — the
+value is only read at request time, so a deploy without it builds fine but the
+player will report `API key not set`.
+
+## Quota
+
+The free YouTube API tier allows 10,000 units a day and `search.list` costs 100
+of them, so there is room for roughly 100 searches per day. Two things keep the
+app inside that budget:
+
+- Search responses are cached for 12 hours (Next.js Data Cache), so a repeated
+  country costs nothing.
+- Durations and embed status come from `videos.list`, which covers 50 videos for
+  a single unit. That is what makes an exact "10 minutes or longer" filter
+  affordable — `search.list` itself only offers short/medium/long buckets.
+
+Once the daily budget is gone the app reports `Daily quota reached` and recovers
+by itself at midnight Pacific time.
+
+## Layout
+
+```
+src/
+  app/
+    page.tsx               both screens: start and play
+    globals.css            all styling
+    api/videos/route.ts    GET /api/videos?country=IS
+  components/Player.tsx    YouTube IFrame API wrapper
+  hooks/usePlayQueue.ts    queue, modes, prefetching
+  lib/
+    countries.ts           the destinations the app draws from
+    queries.ts             search phrasings
+    youtube.ts             search, filter, shuffle
+```
