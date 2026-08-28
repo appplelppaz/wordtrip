@@ -8,6 +8,20 @@ the video starts fullscreen and keeps going, one long travel video after another
 
 Every video is at least 10 minutes long, embeddable, and public.
 
+## Fullscreen and sound
+
+Choosing a mode enters fullscreen on the same tap that starts the video, which
+is what lets a browser grant both. Two limits are worth knowing:
+
+- **Safari on iPhone** only grants fullscreen to video elements, never to a
+  page. The play screen fills the viewport by itself, so the effect holds
+  minus the browser chrome. Turning the phone to landscape fills the rest.
+- **Autoplay with sound** is refused for a cross-origin iframe on iOS: our tap
+  does not carry into YouTube's player. So the app asks for playback, and if
+  nothing has started shortly after, it mutes and asks again — the video always
+  runs. A speaker button then appears; one tap restores sound, and because that
+  tap unlocks audio for the session, later videos keep it.
+
 ## Setup
 
 ### 1. Get a YouTube Data API key

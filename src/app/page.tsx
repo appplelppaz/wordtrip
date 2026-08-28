@@ -1,9 +1,11 @@
 "use client";
 
-import Player from "@/components/Player";
+import { useRef, useState } from "react";
+import Player, { type PlayerHandle } from "@/components/Player";
 import {
   BackIcon,
   GlobeIcon,
+  MutedIcon,
   NextIcon,
   PinIcon,
   RetryIcon,
@@ -24,6 +26,8 @@ const ERROR_TEXT: Record<ErrorCode, string> = {
 export default function Home() {
   const { status, error, mode, country, video, start, next, skipBroken, stop } =
     usePlayQueue();
+  const playerRef = useRef<PlayerHandle>(null);
+  const [muted, setMuted] = useState(false);
 
   const launch = (nextMode: Mode) => {
     // Both calls ride the same click, which is what lets the browser grant
@@ -34,6 +38,7 @@ export default function Home() {
 
   const leave = () => {
     exitFullscreen();
+    setMuted(false);
     stop();
   };
 
@@ -69,7 +74,13 @@ export default function Home() {
     <main className="stage">
       <div className="frame">
         {video ? (
-          <Player videoId={video.id} onEnded={next} onError={skipBroken} />
+          <Player
+            ref={playerRef}
+            videoId={video.id}
+            onEnded={next}
+            onError={skipBroken}
+            onMutedChange={setMuted}
+          />
         ) : status === "error" ? (
           <div className="failure">
             <WarnIcon className="glyph" />
@@ -106,6 +117,17 @@ export default function Home() {
         </div>
 
         <div className="controls">
+          {muted && (
+            <button
+              type="button"
+              className="icon"
+              onClick={() => playerRef.current?.unmute()}
+              aria-label="Turn sound on"
+              title="Turn sound on"
+            >
+              <MutedIcon />
+            </button>
+          )}
           <button
             type="button"
             className="icon"

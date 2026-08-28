@@ -65,3 +65,13 @@ export function WarnIcon({ className }: Props) {
     </svg>
   );
 }
+
+/** Sound is off: tapping restores it. */
+export function MutedIcon({ className }: Props) {
+  return (
+    <svg {...base} className={className}>
+      <path d="M11 5.5 6.5 9H3.5v6h3L11 18.5v-13Z" />
+      <path d="m15.5 9.5 5 5M20.5 9.5l-5 5" />
+    </svg>
+  );
+}
