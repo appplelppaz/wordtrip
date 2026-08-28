@@ -32,13 +32,16 @@ const LATEST_WINDOW_MINUTES = 24 * 60;
 const LATEST_TOKENS = [
   "2026",
   "today",
-  "new",
-  "video",
-  "live",
-  "update",
-  "official",
-  "full",
+  "episode",
+  "part",
+  "week",
+  "morning",
+  "report",
+  "story",
 ];
+
+/** At most this many uploads from one channel, so nobody floods the queue. */
+const PER_CHANNEL_CAP = 2;
 
 export class YouTubeError extends Error {
   constructor(readonly code: ErrorCode) {
@@ -106,7 +109,11 @@ type SearchResponse = {
 type VideoListResponse = {
   items?: {
     id?: string;
-    snippet?: { title?: string; channelTitle?: string };
+    snippet?: {
+      title?: string;
+      channelTitle?: string;
+      liveBroadcastContent?: string;
+    };
     contentDetails?: { duration?: string };
     status?: { embeddable?: boolean; privacyStatus?: string };
   }[];
@@ -123,6 +130,17 @@ async function call<T>(url: URL, cacheSeconds: number): Promise<T> {
     throw new YouTubeError("youtube_error");
   }
   return (await res.json()) as T;
+}
+
+/** Keep the order, but let no single channel take over the queue. */
+export function capPerChannel(videos: Video[], cap = PER_CHANNEL_CAP): Video[] {
+  const seen = new Map<string, number>();
+  return videos.filter((video) => {
+    const key = video.channel || video.id;
+    const count = (seen.get(key) ?? 0) + 1;
+    seen.set(key, count);
+    return count <= cap;
+  });
 }
 
 type SearchOptions = {
@@ -188,8 +206,13 @@ async function hydrate(
     if (item.status?.embeddable !== true) continue;
     if (item.status?.privacyStatus !== "public") continue;
 
+    // Live streams and scheduled premieres report a zero duration and never
+    // reach an end, which would leave the queue sitting on them forever.
+    const live = item.snippet?.liveBroadcastContent;
+    if (live && live !== "none") continue;
+
     const seconds = parseDuration(duration);
-    if (seconds < minSeconds) continue;
+    if (seconds <= 0 || seconds < minSeconds) continue;
 
     videos.push({
       id,
@@ -199,7 +222,8 @@ async function hydrate(
     });
   }
 
-  return videos.sort((a, b) => (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0));
+  videos.sort((a, b) => (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0));
+  return capPerChannel(videos);
 }
 
 /** A shuffled pool of embeddable travel videos of 10 minutes or more. */

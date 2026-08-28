@@ -70,9 +70,16 @@ app inside that budget:
 A note on the latest feed: `search.list` accepts no `q` at all, but the live
 API answers such a search with only two or three videos, which empties in
 minutes. So the feed sends a token drawn from a rotating set of words that name
-no subject — `2026`, `today`, `new`, `live` and so on — chosen by the current
-5-minute bucket. Results stay open to any topic while the query has enough to
-match on, and the rotation keeps the feed from settling into one shape.
+no subject — `2026`, `today`, `episode`, `part` and so on — chosen by the
+current 5-minute bucket. Results stay open to any topic while the query has
+enough to match on, and the rotation keeps the feed from settling into one
+shape.
+
+Two filters keep that feed playable. Live streams and scheduled premieres are
+dropped: they report a zero duration and never reach an end, so the queue would
+park on one forever. And no channel contributes more than two videos to a pool,
+because a single uploader posting the same clip five times would otherwise take
+the queue with it.
 - Durations and embed status come from `videos.list`, which covers 50 videos for
   a single unit. That is what makes an exact "10 minutes or longer" filter
   affordable — `search.list` itself only offers short/medium/long buckets.
