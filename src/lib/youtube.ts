@@ -17,9 +17,28 @@ const TRAVEL_CACHE_SECONDS = 43200;
 /** Fresh uploads go stale fast, so they get a much shorter cache. */
 const LATEST_CACHE_SECONDS = 300;
 
-/** How far back "latest" reaches, and how far it widens if that is too thin. */
-const LATEST_WINDOW_MINUTES = 30;
-const LATEST_WIDE_WINDOW_MINUTES = 360;
+/**
+ * How far back "latest" reaches. Results come back newest-first regardless, so
+ * a generous window only lengthens the tail — it never makes the head staler.
+ */
+const LATEST_WINDOW_MINUTES = 24 * 60;
+
+/**
+ * A search with no `q` at all is legal but returns only a handful of videos —
+ * measured against the live API, two or three. These tokens name no subject;
+ * they are simply words that turn up in a huge share of upload titles, so they
+ * give the query enough to match on while keeping the feed open to anything.
+ */
+const LATEST_TOKENS = [
+  "2026",
+  "today",
+  "new",
+  "video",
+  "live",
+  "update",
+  "official",
+  "full",
+];
 
 export class YouTubeError extends Error {
   constructor(readonly code: ErrorCode) {
@@ -49,16 +68,35 @@ export function shuffle<T>(items: T[]): T[] {
   return out;
 }
 
+const WINDOW_STEP_MS = 5 * 60 * 1000;
+
+/** Which five-minute bucket we are in. Both the cutoff and the token key off it. */
+function windowIndex(now: number): number {
+  return Math.floor(now / WINDOW_STEP_MS);
+}
+
 /**
  * A cutoff rounded down to a five-minute boundary. Rounding is what makes the
- * request cacheable — an exact "now minus 30 minutes" would produce a new URL
- * on every call and spend 100 quota units each time.
+ * request cacheable — an exact "now minus 24 hours" would produce a new URL on
+ * every call and spend 100 quota units each time.
  */
 export function windowStart(minutesAgo: number, now = Date.now()): string {
-  const step = 5 * 60 * 1000;
-  return new Date(Math.floor((now - minutesAgo * 60 * 1000) / step) * step)
+  const from = now - minutesAgo * 60 * 1000;
+  return new Date(Math.floor(from / WINDOW_STEP_MS) * WINDOW_STEP_MS)
     .toISOString()
     .replace(/\.\d{3}Z$/, "Z");
+}
+
+/**
+ * The token for this bucket. Deterministic so every request inside a bucket
+ * hits the same cache entry, and rotating so the feed varies over the day.
+ */
+export function latestToken(offset = 0, now = Date.now()): string {
+  const index = windowIndex(now) + offset;
+  return LATEST_TOKENS[
+    ((index % LATEST_TOKENS.length) + LATEST_TOKENS.length) %
+      LATEST_TOKENS.length
+  ];
 }
 
 type SearchResponse = {
@@ -193,20 +231,24 @@ export async function fetchCountryVideos(
  * Deliberately unshuffled: this mode is meant to be watched in order.
  */
 export async function fetchLatestVideos(apiKey: string): Promise<Video[]> {
-  const search = (minutesAgo: number) =>
+  const search = (tokenOffset: number) =>
     searchIds(
       apiKey,
-      { order: "date", publishedAfter: windowStart(minutesAgo) },
+      {
+        q: latestToken(tokenOffset),
+        order: "date",
+        publishedAfter: windowStart(LATEST_WINDOW_MINUTES),
+      },
       LATEST_CACHE_SECONDS,
     );
   const load = (ids: string[]) => hydrate(apiKey, ids, 0, LATEST_CACHE_SECONDS);
 
-  let videos = await load(await search(LATEST_WINDOW_MINUTES));
+  let videos = await load(await search(0));
 
-  // Half an hour of uploads can come back thin once the unplayable ones are
-  // dropped; reach further back rather than hand the player an empty queue.
+  // Rare, but a token can come back thin once unplayable uploads are dropped.
+  // Reach for the next one rather than hand the player an empty queue.
   if (videos.length < THIN_POOL) {
-    const extra = await load(await search(LATEST_WIDE_WINDOW_MINUTES));
+    const extra = await load(await search(1));
     const seen = new Set(videos.map((v) => v.id));
     videos = [...videos, ...extra.filter((v) => !seen.has(v.id))];
   }

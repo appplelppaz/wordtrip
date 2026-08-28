@@ -63,9 +63,16 @@ app inside that budget:
 
 - Travel searches are cached for 12 hours (Next.js Data Cache), so a repeated
   country costs nothing.
-- The latest feed caches for 5 minutes, and its `publishedAfter` cutoff is
-  rounded down to a 5-minute boundary — without that rounding every request
-  would be a new URL, missing the cache and spending 100 units each time.
+- The latest feed caches for 5 minutes. Its `publishedAfter` cutoff and its
+  query token both key off the same 5-minute bucket — without that rounding
+  every request would be a new URL, missing the cache and spending 100 units.
+
+A note on the latest feed: `search.list` accepts no `q` at all, but the live
+API answers such a search with only two or three videos, which empties in
+minutes. So the feed sends a token drawn from a rotating set of words that name
+no subject — `2026`, `today`, `new`, `live` and so on — chosen by the current
+5-minute bucket. Results stay open to any topic while the query has enough to
+match on, and the rotation keeps the feed from settling into one shape.
 - Durations and embed status come from `videos.list`, which covers 50 videos for
   a single unit. That is what makes an exact "10 minutes or longer" filter
   affordable — `search.list` itself only offers short/medium/long buckets.
