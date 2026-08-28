@@ -1,12 +1,10 @@
 # WordTrip
 
-Nonstop travel videos from around the world. Pick a country and stay there, or
-let it shuffle the globe — one long travel video after another, hands free.
+Nonstop travel videos from around the world. Two icons, no menus: pick one and
+the video starts fullscreen and keeps going, one long travel video after another.
 
-Two modes:
-
-- 📍 **one country** — keeps playing videos from a single country
-- 🌍 **shuffle** — draws a new country for every video
+- **pin** — draws a country at random and stays there
+- **globe** — draws a new country for every video
 
 Every video is at least 10 minutes long, embeddable, and public.
 
@@ -63,10 +61,13 @@ src/
     page.tsx               both screens: start and play
     globals.css            all styling
     api/videos/route.ts    GET /api/videos?country=IS
-  components/Player.tsx    YouTube IFrame API wrapper
+  components/
+    Player.tsx             YouTube IFrame API wrapper
+    icons.tsx              the inline SVG icon set
   hooks/usePlayQueue.ts    queue, modes, prefetching
   lib/
     countries.ts           the destinations the app draws from
     queries.ts             search phrasings
     youtube.ts             search, filter, shuffle
+    fullscreen.ts          fullscreen request, where the browser allows it
 ```

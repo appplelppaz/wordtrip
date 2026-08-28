@@ -1,8 +1,8 @@
 :root {
-  --bg: #0d0d0d;
-  --fg: #f2f2f2;
-  --muted: #8a8a8a;
-  --line: #262626;
+  --bg: #0b0b0c;
+  --fg: #f4f4f5;
+  --muted: #8d8d94;
+  --line: #2a2a2e;
   --warn: #e2705f;
 }
 
@@ -24,119 +24,98 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-.screen {
+svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* --- start --- */
+
+.start {
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2rem;
+  gap: 3rem;
   padding: 1.5rem;
 }
 
-/* --- start --- */
-
 .start h1 {
-  font-size: 1.25rem;
-  font-weight: 500;
-  letter-spacing: 0.12em;
+  font-size: 0.9rem;
+  font-weight: 400;
+  letter-spacing: 0.3em;
+  text-indent: 0.3em;
+  text-transform: uppercase;
   color: var(--muted);
 }
 
 .modes {
   display: flex;
-  gap: 2.5rem;
-}
-
-.mode {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.75rem;
-  width: 9.5rem;
+  gap: 1.5rem;
 }
 
 .tile {
-  width: 100%;
-  aspect-ratio: 1;
+  width: 8.5rem;
+  height: 8.5rem;
+  padding: 2.4rem;
+  display: grid;
+  place-items: center;
   border: 1px solid var(--line);
-  border-radius: 1rem;
+  border-radius: 1.75rem;
   background: transparent;
-  color: inherit;
-  font-size: 3rem;
-  line-height: 1;
+  color: var(--muted);
   cursor: pointer;
-  transition: border-color 0.15s, transform 0.15s;
+  transition: color 0.2s, border-color 0.2s, transform 0.2s;
 }
 
 .tile:hover,
 .tile:focus-visible {
-  border-color: var(--fg);
-  transform: translateY(-2px);
+  color: var(--fg);
+  border-color: #4a4a52;
+  transform: translateY(-3px);
 }
 
-.mode select {
-  width: 100%;
-  padding: 0.4rem 0.5rem;
-  border: 1px solid var(--line);
-  border-radius: 0.5rem;
-  background: var(--bg);
-  color: var(--muted);
-  font: inherit;
-  font-size: 0.8rem;
-  text-align: center;
-  cursor: pointer;
-}
-
-/* Matches the select box so both tiles share a baseline. */
-.caption {
-  padding: 0.4rem 0.5rem;
-  border: 1px solid transparent;
-  font-size: 0.8rem;
-  line-height: 1.2;
-  color: var(--muted);
+.tile:active {
+  transform: translateY(0);
 }
 
 /* --- play --- */
 
-.play {
-  justify-content: center;
-  gap: 1.25rem;
-}
-
 .stage {
-  width: 100%;
-  max-width: 1100px;
-}
-
-.player,
-.placeholder {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 16 / 9;
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
   background: #000;
-  border-radius: 0.5rem;
   overflow: hidden;
 }
 
-.player iframe {
+/* Largest 16:9 box that still fits the screen in either orientation. */
+.frame {
+  position: relative;
+  width: min(100vw, calc(100dvh * 16 / 9));
+  aspect-ratio: 16 / 9;
+  display: grid;
+  place-items: center;
+}
+
+.player {
   position: absolute;
   inset: 0;
+}
+
+.player iframe {
   width: 100%;
   height: 100%;
   border: 0;
 }
 
-.placeholder {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
 .spinner {
   width: 1.75rem;
   height: 1.75rem;
-  border: 2px solid var(--line);
+  border: 2px solid #222;
   border-top-color: var(--muted);
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
@@ -152,38 +131,53 @@ body {
   display: flex;
   align-items: center;
   gap: 0.75rem;
+  padding: 0 1rem;
   color: var(--warn);
   font-size: 0.9rem;
+  text-align: center;
 }
 
-.failure .mark {
-  font-size: 1.1rem;
+.failure .glyph {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
+}
+
+/* --- overlay --- */
+
+.overlay {
+  position: absolute;
+  inset: auto 0 0 0;
+  padding: 3.5rem 1.5rem 1.5rem;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1.5rem;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.85));
 }
 
 .meta {
-  width: 100%;
-  max-width: 1100px;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 0.3rem;
-  min-height: 3rem;
+  gap: 0.25rem;
 }
 
 .where {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
   font-size: 1.05rem;
 }
 
-.where .flag {
-  margin-right: 0.35rem;
-}
-
-.where .pin {
-  opacity: 0.5;
-  font-size: 0.85rem;
+.where .badge {
+  width: 0.85rem;
+  height: 0.85rem;
+  opacity: 0.45;
 }
 
 .title {
-  font-size: 0.85rem;
+  font-size: 0.8rem;
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -191,45 +185,49 @@ body {
 }
 
 .controls {
-  width: 100%;
-  max-width: 1100px;
   display: flex;
-  justify-content: space-between;
+  gap: 0.75rem;
+  flex: none;
 }
 
 .icon {
   width: 3rem;
   height: 3rem;
-  border: 1px solid var(--line);
+  padding: 0.85rem;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: 50%;
-  background: transparent;
-  color: inherit;
-  font-size: 1.15rem;
-  line-height: 1;
+  background: rgba(0, 0, 0, 0.35);
+  color: var(--fg);
   cursor: pointer;
-  transition: border-color 0.15s;
+  transition: border-color 0.2s, background 0.2s;
 }
 
 .icon:hover:not(:disabled),
 .icon:focus-visible {
-  border-color: var(--fg);
+  border-color: rgba(255, 255, 255, 0.55);
+  background: rgba(255, 255, 255, 0.08);
 }
 
 .icon:disabled {
-  opacity: 0.35;
+  opacity: 0.3;
   cursor: default;
 }
 
 @media (max-width: 560px) {
-  .modes {
-    gap: 1.25rem;
-  }
-
-  .mode {
-    width: 7.5rem;
-  }
-
   .tile {
-    font-size: 2.25rem;
+    width: 7rem;
+    height: 7rem;
+    padding: 1.9rem;
+    border-radius: 1.4rem;
+  }
+
+  .overlay {
+    padding: 3rem 1rem 1rem;
+  }
+
+  .where {
+    font-size: 0.95rem;
   }
 }
