@@ -31,6 +31,16 @@ export function GlobeIcon({ className }: Props) {
   );
 }
 
+/** Latest uploads: a clock, freshly wound. */
+export function ClockIcon({ className }: Props) {
+  return (
+    <svg {...base} className={className}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 6.8V12l3.6 2.2" />
+    </svg>
+  );
+}
+
 export function BackIcon({ className }: Props) {
   return (
     <svg {...base} className={className}>

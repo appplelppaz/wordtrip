@@ -4,18 +4,21 @@ import { useCallback, useRef, useState } from "react";
 import { type Country, findCountry, randomCountry } from "@/lib/countries";
 import type { ErrorCode, Video, VideosResponse } from "@/lib/types";
 
-export type Mode = "country" | "world";
+export type Mode = "country" | "world" | "latest";
 
 export type Status = "idle" | "loading" | "playing" | "error";
 
-/** How many recent countries the roulette avoids repeating. */
+/** How many recent countries the shuffle avoids repeating. */
 const RECENT_MEMORY = 5;
 
 /** Give up after this many countries fail to yield an unplayed video. */
 const MAX_ATTEMPTS = 4;
 
-async function fetchPool(country: Country): Promise<Video[]> {
-  const res = await fetch(`/api/videos?country=${country.code}`);
+/** Pool key for latest mode, which is not tied to a country. */
+const LATEST_KEY = "__latest";
+
+async function fetchPool(query: string): Promise<Video[]> {
+  const res = await fetch(`/api/videos?${query}`);
   const body = (await res.json()) as VideosResponse | { error: ErrorCode };
   if ("error" in body) throw new Error(body.error);
   return body.videos;
@@ -38,17 +41,23 @@ export function usePlayQueue() {
 
   /** Fetch a pool if we do not have one yet, or extend it on demand. */
   const ensurePool = useCallback(
-    async (target: Country, refresh: boolean): Promise<Video[]> => {
-      const cached = poolsRef.current.get(target.code);
+    async (key: string, query: string, refresh: boolean): Promise<Video[]> => {
+      const cached = poolsRef.current.get(key);
       if (cached && !refresh) return cached;
 
-      const fetched = await fetchPool(target);
+      const fetched = await fetchPool(query);
       const seen = new Set(cached?.map((v) => v.id) ?? []);
       const merged = [...(cached ?? []), ...fetched.filter((v) => !seen.has(v.id))];
-      poolsRef.current.set(target.code, merged);
+      poolsRef.current.set(key, merged);
       return merged;
     },
     [],
+  );
+
+  const ensureCountryPool = useCallback(
+    (target: Country, refresh: boolean) =>
+      ensurePool(target.code, `country=${target.code}`, refresh),
+    [ensurePool],
   );
 
   /** The country the next video will come from. */
@@ -65,11 +74,77 @@ export function usePlayQueue() {
     const next = randomCountry(recentRef.current);
     upcomingRef.current = next;
     if (poolsRef.current.has(next.code)) return;
-    void ensurePool(next, false).catch(() => {
+    void ensureCountryPool(next, false).catch(() => {
       // A failed prefetch is not worth surfacing; advance() will retry.
       upcomingRef.current = null;
     });
+  }, [ensureCountryPool]);
+
+  /** Newest uploads, played in the order they came back. */
+  const advanceLatest = useCallback(async () => {
+    let pool = await ensurePool(LATEST_KEY, "mode=latest", false);
+    let fresh = pool.filter((v) => !playedRef.current.has(v.id));
+
+    // Caught up with the feed: ask again, which may have newer uploads by now.
+    if (fresh.length === 0) {
+      pool = await ensurePool(LATEST_KEY, "mode=latest", true);
+      fresh = pool.filter((v) => !playedRef.current.has(v.id));
+    }
+
+    // Nothing new has been posted yet; start the feed over rather than stall.
+    if (fresh.length === 0 && pool.length > 0) {
+      playedRef.current.clear();
+      fresh = pool;
+    }
+
+    if (fresh.length === 0) return false;
+
+    const picked = fresh[0];
+    playedRef.current.add(picked.id);
+    setCountry(null);
+    setVideo(picked);
+    setStatus("playing");
+    return true;
   }, [ensurePool]);
+
+  const advanceCountry = useCallback(async () => {
+    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+      const target = pickCountry();
+      upcomingRef.current = null;
+
+      let pool = await ensureCountryPool(target, false);
+      let fresh = pool.filter((v) => !playedRef.current.has(v.id));
+
+      // Exhausted this country: pull a new pool. The server picks a
+      // different search phrasing each time, so this brings in new videos.
+      if (fresh.length === 0) {
+        pool = await ensureCountryPool(target, true);
+        fresh = pool.filter((v) => !playedRef.current.has(v.id));
+      }
+
+      // Still nothing, and we cannot move on to another country: replay.
+      if (fresh.length === 0 && modeRef.current === "country") {
+        playedRef.current.clear();
+        fresh = pool;
+      }
+
+      if (fresh.length === 0) continue;
+
+      const picked = fresh[0];
+      playedRef.current.add(picked.id);
+      recentRef.current = [target.code, ...recentRef.current].slice(
+        0,
+        RECENT_MEMORY,
+      );
+
+      setCountry(target);
+      setVideo(picked);
+      setStatus("playing");
+      prefetchNext();
+      return true;
+    }
+    return false;
+  }, [ensureCountryPool, pickCountry, prefetchNext]);
 
   const advance = useCallback(async () => {
     if (busyRef.current) return;
@@ -78,44 +153,14 @@ export function usePlayQueue() {
     setError(null);
 
     try {
-      for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-        const target = pickCountry();
-        upcomingRef.current = null;
-
-        let pool = await ensurePool(target, false);
-        let fresh = pool.filter((v) => !playedRef.current.has(v.id));
-
-        // Exhausted this country: pull a new pool. The server picks a
-        // different search phrasing each time, so this brings in new videos.
-        if (fresh.length === 0) {
-          pool = await ensurePool(target, true);
-          fresh = pool.filter((v) => !playedRef.current.has(v.id));
-        }
-
-        // Still nothing, and we cannot move on to another country: replay.
-        if (fresh.length === 0 && modeRef.current === "country") {
-          playedRef.current.clear();
-          fresh = pool;
-        }
-
-        if (fresh.length === 0) continue;
-
-        const picked = fresh[0];
-        playedRef.current.add(picked.id);
-        recentRef.current = [target.code, ...recentRef.current].slice(
-          0,
-          RECENT_MEMORY,
-        );
-
-        setCountry(target);
-        setVideo(picked);
-        setStatus("playing");
-        prefetchNext();
-        return;
+      const moved =
+        modeRef.current === "latest"
+          ? await advanceLatest()
+          : await advanceCountry();
+      if (!moved) {
+        setError("no_videos");
+        setStatus("error");
       }
-
-      setError("no_videos");
-      setStatus("error");
     } catch (caught) {
       const code = caught instanceof Error ? caught.message : "youtube_error";
       setError(code as ErrorCode);
@@ -123,7 +168,7 @@ export function usePlayQueue() {
     } finally {
       busyRef.current = false;
     }
-  }, [ensurePool, pickCountry, prefetchNext]);
+  }, [advanceCountry, advanceLatest]);
 
   const start = useCallback(
     (nextMode: Mode, countryCode: string | null) => {
@@ -136,7 +181,10 @@ export function usePlayQueue() {
       upcomingRef.current = null;
       recentRef.current = [];
       playedRef.current.clear();
+      // Latest goes stale between visits, so never reuse the old feed.
+      poolsRef.current.delete(LATEST_KEY);
       setMode(nextMode);
+      setCountry(null);
       setVideo(null);
       void advance();
     },
@@ -147,10 +195,11 @@ export function usePlayQueue() {
   const skipBroken = useCallback(() => {
     if (video) {
       playedRef.current.add(video.id);
-      const pool = poolsRef.current.get(country?.code ?? "");
-      if (pool && country) {
+      const key = modeRef.current === "latest" ? LATEST_KEY : country?.code;
+      const pool = key ? poolsRef.current.get(key) : undefined;
+      if (key && pool) {
         poolsRef.current.set(
-          country.code,
+          key,
           pool.filter((v) => v.id !== video.id),
         );
       }

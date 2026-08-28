@@ -5,14 +5,21 @@ import type { ErrorCode, Video } from "./types";
 const SEARCH_URL = "https://www.googleapis.com/youtube/v3/search";
 const VIDEOS_URL = "https://www.googleapis.com/youtube/v3/videos";
 
-/** Only play videos of at least this length. */
-const MIN_SECONDS = 600;
+/** Travel videos are only worth playing at this length or more. */
+const TRAVEL_MIN_SECONDS = 600;
 
-/** Below this many results we retry once, biased towards long videos. */
+/** Below this many results we retry once with a wider net. */
 const THIN_POOL = 5;
 
 /** Twelve hours. search.list costs 100 quota units of a 10,000/day budget. */
-const CACHE_SECONDS = 43200;
+const TRAVEL_CACHE_SECONDS = 43200;
+
+/** Fresh uploads go stale fast, so they get a much shorter cache. */
+const LATEST_CACHE_SECONDS = 300;
+
+/** How far back "latest" reaches, and how far it widens if that is too thin. */
+const LATEST_WINDOW_MINUTES = 30;
+const LATEST_WIDE_WINDOW_MINUTES = 360;
 
 export class YouTubeError extends Error {
   constructor(readonly code: ErrorCode) {
@@ -42,6 +49,18 @@ export function shuffle<T>(items: T[]): T[] {
   return out;
 }
 
+/**
+ * A cutoff rounded down to a five-minute boundary. Rounding is what makes the
+ * request cacheable — an exact "now minus 30 minutes" would produce a new URL
+ * on every call and spend 100 quota units each time.
+ */
+export function windowStart(minutesAgo: number, now = Date.now()): string {
+  const step = 5 * 60 * 1000;
+  return new Date(Math.floor((now - minutesAgo * 60 * 1000) / step) * step)
+    .toISOString()
+    .replace(/\.\d{3}Z$/, "Z");
+}
+
 type SearchResponse = {
   items?: { id?: { videoId?: string } }[];
 };
@@ -55,8 +74,8 @@ type VideoListResponse = {
   }[];
 };
 
-async function call<T>(url: URL): Promise<T> {
-  const res = await fetch(url, { next: { revalidate: CACHE_SECONDS } });
+async function call<T>(url: URL, cacheSeconds: number): Promise<T> {
+  const res = await fetch(url, { next: { revalidate: cacheSeconds } });
   if (!res.ok) {
     const body = await res.text();
     if (res.status === 403 && body.includes("quotaExceeded")) {
@@ -68,25 +87,32 @@ async function call<T>(url: URL): Promise<T> {
   return (await res.json()) as T;
 }
 
+type SearchOptions = {
+  q?: string;
+  order?: "date";
+  publishedAfter?: string;
+  videoDuration?: "long";
+};
+
 /** Step 1: find candidate video ids. Costs 100 quota units. */
 async function searchIds(
   apiKey: string,
-  query: string,
-  longOnly: boolean,
+  options: SearchOptions,
+  cacheSeconds: number,
 ): Promise<string[]> {
   const url = new URL(SEARCH_URL);
   url.searchParams.set("key", apiKey);
   url.searchParams.set("part", "id");
-  url.searchParams.set("q", query);
   url.searchParams.set("type", "video");
   url.searchParams.set("videoEmbeddable", "true");
   url.searchParams.set("videoSyndicated", "true");
-  url.searchParams.set("relevanceLanguage", "en");
   url.searchParams.set("safeSearch", "moderate");
   url.searchParams.set("maxResults", "50");
-  if (longOnly) url.searchParams.set("videoDuration", "long");
+  for (const [key, value] of Object.entries(options)) {
+    if (value) url.searchParams.set(key, value);
+  }
 
-  const data = await call<SearchResponse>(url);
+  const data = await call<SearchResponse>(url, cacheSeconds);
   return (data.items ?? [])
     .map((item) => item.id?.videoId)
     .filter((id): id is string => Boolean(id));
@@ -95,10 +121,16 @@ async function searchIds(
 /**
  * Step 2: fetch the real duration and embed status of the candidates. This
  * costs a single quota unit for all 50 ids, which is what makes an exact
- * "10 minutes or longer" filter affordable — the search endpoint itself only
- * offers short/medium/long buckets.
+ * duration filter affordable — the search endpoint itself only offers
+ * short/medium/long buckets. The ids' order is preserved, so a date-ordered
+ * search stays newest-first.
  */
-async function hydrate(apiKey: string, ids: string[]): Promise<Video[]> {
+async function hydrate(
+  apiKey: string,
+  ids: string[],
+  minSeconds: number,
+  cacheSeconds: number,
+): Promise<Video[]> {
   if (ids.length === 0) return [];
 
   const url = new URL(VIDEOS_URL);
@@ -107,7 +139,8 @@ async function hydrate(apiKey: string, ids: string[]): Promise<Video[]> {
   url.searchParams.set("id", ids.join(","));
   url.searchParams.set("maxResults", "50");
 
-  const data = await call<VideoListResponse>(url);
+  const data = await call<VideoListResponse>(url, cacheSeconds);
+  const rank = new Map(ids.map((id, index) => [id, index]));
   const videos: Video[] = [];
 
   for (const item of data.items ?? []) {
@@ -118,7 +151,7 @@ async function hydrate(apiKey: string, ids: string[]): Promise<Video[]> {
     if (item.status?.privacyStatus !== "public") continue;
 
     const seconds = parseDuration(duration);
-    if (seconds < MIN_SECONDS) continue;
+    if (seconds < minSeconds) continue;
 
     videos.push({
       id,
@@ -128,26 +161,55 @@ async function hydrate(apiKey: string, ids: string[]): Promise<Video[]> {
     });
   }
 
-  return videos;
+  return videos.sort((a, b) => (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0));
 }
 
-/** Build a shuffled pool of embeddable travel videos of 10 minutes or more. */
-export async function fetchVideos(
+/** A shuffled pool of embeddable travel videos of 10 minutes or more. */
+export async function fetchCountryVideos(
   apiKey: string,
   country: Country,
 ): Promise<Video[]> {
-  const keyword = randomKeyword();
-  const query = buildQuery(country, keyword);
+  const query = buildQuery(country, randomKeyword());
+  const search = (options: SearchOptions) =>
+    searchIds(apiKey, { q: query, ...options }, TRAVEL_CACHE_SECONDS);
+  const load = (ids: string[]) =>
+    hydrate(apiKey, ids, TRAVEL_MIN_SECONDS, TRAVEL_CACHE_SECONDS);
 
-  let videos = await hydrate(apiKey, await searchIds(apiKey, query, false));
+  let videos = await load(await search({}));
 
   // A thin pool usually means the query matched mostly shorts. One retry
   // restricted to long videos is worth the extra quota.
   if (videos.length < THIN_POOL) {
-    const extra = await hydrate(apiKey, await searchIds(apiKey, query, true));
+    const extra = await load(await search({ videoDuration: "long" }));
     const seen = new Set(videos.map((v) => v.id));
     videos = [...videos, ...extra.filter((v) => !seen.has(v.id))];
   }
 
   return shuffle(videos);
+}
+
+/**
+ * The newest uploads on YouTube, any subject and any length, newest first.
+ * Deliberately unshuffled: this mode is meant to be watched in order.
+ */
+export async function fetchLatestVideos(apiKey: string): Promise<Video[]> {
+  const search = (minutesAgo: number) =>
+    searchIds(
+      apiKey,
+      { order: "date", publishedAfter: windowStart(minutesAgo) },
+      LATEST_CACHE_SECONDS,
+    );
+  const load = (ids: string[]) => hydrate(apiKey, ids, 0, LATEST_CACHE_SECONDS);
+
+  let videos = await load(await search(LATEST_WINDOW_MINUTES));
+
+  // Half an hour of uploads can come back thin once the unplayable ones are
+  // dropped; reach further back rather than hand the player an empty queue.
+  if (videos.length < THIN_POOL) {
+    const extra = await load(await search(LATEST_WIDE_WINDOW_MINUTES));
+    const seen = new Set(videos.map((v) => v.id));
+    videos = [...videos, ...extra.filter((v) => !seen.has(v.id))];
+  }
+
+  return videos;
 }

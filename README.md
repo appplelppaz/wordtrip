@@ -5,8 +5,11 @@ the video starts fullscreen and keeps going, one long travel video after another
 
 - **pin** — draws a country at random and stays there
 - **globe** — draws a new country for every video
+- **clock** — the newest uploads on YouTube, any subject, newest first
 
-Every video is at least 10 minutes long, embeddable, and public.
+The two travel modes only play videos of 10 minutes or more. The clock mode
+has no length rule: fresh uploads are often short, and requiring ten minutes
+would leave almost nothing. Every mode requires embeddable, public videos.
 
 ## Fullscreen and sound
 
@@ -58,8 +61,11 @@ The free YouTube API tier allows 10,000 units a day and `search.list` costs 100
 of them, so there is room for roughly 100 searches per day. Two things keep the
 app inside that budget:
 
-- Search responses are cached for 12 hours (Next.js Data Cache), so a repeated
+- Travel searches are cached for 12 hours (Next.js Data Cache), so a repeated
   country costs nothing.
+- The latest feed caches for 5 minutes, and its `publishedAfter` cutoff is
+  rounded down to a 5-minute boundary — without that rounding every request
+  would be a new URL, missing the cache and spending 100 units each time.
 - Durations and embed status come from `videos.list`, which covers 50 videos for
   a single unit. That is what makes an exact "10 minutes or longer" filter
   affordable — `search.list` itself only offers short/medium/long buckets.
@@ -74,7 +80,7 @@ src/
   app/
     page.tsx               both screens: start and play
     globals.css            all styling
-    api/videos/route.ts    GET /api/videos?country=IS
+    api/videos/route.ts    GET /api/videos?country=IS | ?mode=latest
   components/
     Player.tsx             YouTube IFrame API wrapper
     icons.tsx              the inline SVG icon set
@@ -82,6 +88,6 @@ src/
   lib/
     countries.ts           the destinations the app draws from
     queries.ts             search phrasings
-    youtube.ts             search, filter, shuffle
+    youtube.ts             search, filter, order
     fullscreen.ts          fullscreen request, where the browser allows it
 ```

@@ -8,7 +8,8 @@ export type Video = {
 };
 
 export type VideosResponse = {
-  country: Country;
+  /** Absent in latest mode, which is not tied to a place. */
+  country?: Country;
   videos: Video[];
 };
 

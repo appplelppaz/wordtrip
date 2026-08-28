@@ -53,13 +53,13 @@ svg {
 
 .modes {
   display: flex;
-  gap: 1.5rem;
+  gap: clamp(0.7rem, 3vw, 1.5rem);
 }
 
+/* Sized against the viewport so three tiles stay on one row on a phone. */
 .tile {
-  width: 8.5rem;
-  height: 8.5rem;
-  padding: 2.4rem;
+  width: clamp(4.75rem, 24vw, 8.5rem);
+  aspect-ratio: 1;
   display: grid;
   place-items: center;
   border: 1px solid var(--line);
@@ -68,6 +68,13 @@ svg {
   color: var(--muted);
   cursor: pointer;
   transition: color 0.2s, border-color 0.2s, transform 0.2s;
+}
+
+/* Sized as a share of the tile. Padding would not do: a percentage padding
+   resolves against the row's width, not the tile's, and blows the row apart. */
+.tile svg {
+  width: 45%;
+  height: 45%;
 }
 
 .tile:hover,
@@ -171,8 +178,9 @@ svg {
 }
 
 .where .badge {
-  width: 0.85rem;
-  height: 0.85rem;
+  width: 0.9rem;
+  height: 0.9rem;
+  flex: none;
   opacity: 0.45;
 }
 
@@ -217,10 +225,7 @@ svg {
 
 @media (max-width: 560px) {
   .tile {
-    width: 7rem;
-    height: 7rem;
-    padding: 1.9rem;
-    border-radius: 1.4rem;
+    border-radius: 1.25rem;
   }
 
   .overlay {

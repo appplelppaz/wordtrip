@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import Player, { type PlayerHandle } from "@/components/Player";
 import {
   BackIcon,
+  ClockIcon,
   GlobeIcon,
   MutedIcon,
   NextIcon,
@@ -65,6 +66,15 @@ export default function Home() {
           >
             <GlobeIcon />
           </button>
+          <button
+            type="button"
+            className="tile"
+            onClick={() => launch("latest")}
+            aria-label="Play the newest uploads"
+            title="Newest uploads"
+          >
+            <ClockIcon />
+          </button>
         </div>
       </main>
     );
@@ -102,16 +112,24 @@ export default function Home() {
 
       <div className="overlay">
         <div className="meta">
-          {country && (
+          {country ? (
             <p className="where">
               <span className="flag">{country.flag}</span> {country.name}
               {mode === "country" && <PinIcon className="badge" />}
             </p>
+          ) : (
+            video && (
+              <p className="where">
+                <ClockIcon className="badge" /> {video.channel}
+              </p>
+            )
           )}
           {video && (
             <p className="title">
               {video.title}
-              {video.channel && <span className="channel"> · {video.channel}</span>}
+              {country && video.channel && (
+                <span className="channel"> · {video.channel}</span>
+              )}
             </p>
           )}
         </div>
